@@ -1,0 +1,1872 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>T3 Code Composer HUD — 一体化输入框状态栏与上下文透视</title>
+    <meta
+      name="description"
+      content="为 T3 Code 桌面端打造的轻量级自定义前端 HUD：实时纯解码 TPS、5h/7d 滚动额度条、绿→蓝→红渐变上下文圆圈，以及可点击弹出的 Context Inspector 透视卡片。"
+    />
+    <style>
+      :root {
+        --bg: #fafafa;
+        --bg-elevated: #ffffff;
+        --bg-subtle: rgba(15, 23, 42, 0.035);
+        --bg-pill: rgba(15, 23, 42, 0.055);
+        --border: rgba(15, 23, 42, 0.09);
+        --border-strong: rgba(15, 23, 42, 0.16);
+        --text: #0f172a;
+        --text-muted: #64748b;
+        --text-faint: #94a3b8;
+        --accent: #3b82f6;
+        --composer-bg: #ffffff;
+        --composer-shadow: 0 20px 50px -24px rgba(15, 23, 42, 0.16), 0 1px 3px rgba(15, 23, 42, 0.06);
+        --popover-bg: rgba(255, 255, 255, 0.88);
+        --popover-shadow: 0 24px 56px -18px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.08);
+        --glow-1: rgba(16, 185, 129, 0.1);
+        --glow-2: rgba(59, 130, 246, 0.1);
+        --mono: ui-monospace, "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, monospace;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      }
+
+      html.dark {
+        --bg: #0b0c10;
+        --bg-elevated: #12141a;
+        --bg-subtle: rgba(255, 255, 255, 0.035);
+        --bg-pill: rgba(255, 255, 255, 0.065);
+        --border: rgba(255, 255, 255, 0.085);
+        --border-strong: rgba(255, 255, 255, 0.16);
+        --text: #f1f5f9;
+        --text-muted: #94a3b8;
+        --text-faint: #64748b;
+        --accent: #60a5fa;
+        --composer-bg: #15171e;
+        --composer-shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.06);
+        --popover-bg: rgba(24, 26, 34, 0.92);
+        --popover-shadow: 0 26px 64px -16px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.1);
+        --glow-1: rgba(16, 185, 129, 0.12);
+        --glow-2: rgba(59, 130, 246, 0.13);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+        scroll-behavior: smooth;
+      }
+
+      body {
+        position: relative;
+        overflow-x: hidden;
+        background-image:
+          radial-gradient(640px 360px at 18% 0%, var(--glow-1), transparent 70%),
+          radial-gradient(720px 420px at 84% 4%, var(--glow-2), transparent 72%);
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .tabular {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .mono {
+        font-family: var(--mono);
+      }
+
+      .container {
+        width: 100%;
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      /* Top Nav */
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        background: color-mix(in srgb, var(--bg) 78%, transparent);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .nav-inner {
+        height: 60px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        font-size: 14px;
+        letter-spacing: -0.01em;
+      }
+
+      .brand-mark {
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(135deg, #10b981, #3b82f6 55%, #ef4444);
+        color: #fff;
+        font-family: var(--mono);
+        font-weight: 700;
+        font-size: 11px;
+        box-shadow: 0 4px 14px -4px rgba(59, 130, 246, 0.55);
+      }
+
+      .version-pill {
+        font-size: 11px;
+        font-family: var(--mono);
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--bg-pill);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .nav-links a:hover {
+        color: var(--text);
+      }
+
+      .nav-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        height: 34px;
+        padding: 0 13px;
+        border-radius: 9px;
+        font-size: 13px;
+        font-weight: 500;
+        border: 1px solid var(--border);
+        background: var(--bg-elevated);
+        color: var(--text);
+        cursor: pointer;
+        transition: all 0.16s ease;
+        white-space: nowrap;
+      }
+
+      .btn:hover {
+        border-color: var(--border-strong);
+        background: var(--bg-pill);
+      }
+
+      .btn-primary {
+        background: linear-gradient(135deg, #2563eb, #3b82f6);
+        border-color: transparent;
+        color: #fff;
+        box-shadow: 0 8px 24px -10px rgba(37, 99, 235, 0.7);
+      }
+
+      .btn-primary:hover {
+        background: linear-gradient(135deg, #1d4ed8, #2563eb);
+        border-color: transparent;
+      }
+
+      .btn-lg {
+        height: 40px;
+        padding: 0 18px;
+        font-size: 14px;
+        border-radius: 10px;
+      }
+
+      /* Hero */
+      .hero {
+        padding: 64px 0 36px;
+        text-align: center;
+      }
+
+      .hero-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--bg-subtle);
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-bottom: 20px;
+      }
+
+      .hero-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #10b981;
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+      }
+
+      .hero h1 {
+        margin: 0 auto 14px;
+        max-width: 760px;
+        font-size: clamp(32px, 5vw, 52px);
+        line-height: 1.12;
+        letter-spacing: -0.03em;
+        font-weight: 700;
+      }
+
+      .gradient-text {
+        background: linear-gradient(95deg, #10b981 0%, #3b82f6 52%, #f43f5e 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      .hero p {
+        margin: 0 auto 28px;
+        max-width: 620px;
+        font-size: 15.5px;
+        line-height: 1.65;
+        color: var(--text-muted);
+      }
+
+      .hero-cta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+      }
+
+      /* Interactive Playground */
+      .playground-section {
+        padding: 16px 0 72px;
+      }
+
+      .playground-shell {
+        border-radius: 20px;
+        border: 1px solid var(--border);
+        background: var(--bg-elevated);
+        box-shadow: var(--composer-shadow);
+        overflow: visible;
+      }
+
+      .playground-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 18px;
+        border-bottom: 1px solid var(--border);
+        background: var(--bg-subtle);
+        border-radius: 20px 20px 0 0;
+      }
+
+      .playground-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .traffic {
+        display: flex;
+        gap: 6px;
+        margin-right: 4px;
+      }
+
+      .traffic span {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        opacity: 0.75;
+      }
+
+      .controls-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .seg-control {
+        display: inline-flex;
+        padding: 2px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+      }
+
+      .seg-btn {
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11.5px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-family: inherit;
+        transition: all 0.15s ease;
+      }
+
+      .seg-btn.active {
+        background: var(--bg-pill);
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .slider-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 3px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+      }
+
+      .slider-wrap input[type="range"] {
+        width: 110px;
+        accent-color: #3b82f6;
+        cursor: pointer;
+      }
+
+      /* Mock Desktop Stage */
+      .stage {
+        position: relative;
+        padding: 28px 24px 32px;
+        min-height: 430px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 18px;
+      }
+
+      .stage-hint {
+        position: absolute;
+        top: 14px;
+        left: 20px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        color: var(--text-faint);
+      }
+
+      .mock-workspace {
+        width: 100%;
+        display: flex;
+        gap: 16px;
+        align-items: flex-end;
+        justify-content: center;
+        transition: all 0.25s ease;
+      }
+
+      .mock-chat-col {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-width: 100%;
+      }
+
+      .mock-details-panel {
+        width: 248px;
+        flex-shrink: 0;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: var(--bg-subtle);
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .mock-details-panel.hidden {
+        display: none;
+      }
+
+      .mock-msg-row {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 0 6px;
+        margin-bottom: 12px;
+      }
+
+      .mock-bubble-user {
+        align-self: flex-end;
+        background: var(--bg-pill);
+        border: 1px solid var(--border);
+        padding: 8px 13px;
+        border-radius: 14px;
+        font-size: 12.5px;
+        color: var(--text);
+        max-width: 78%;
+      }
+
+      .mock-bubble-ai {
+        align-self: flex-start;
+        font-size: 12.5px;
+        line-height: 1.6;
+        color: var(--text-muted);
+        max-width: 85%;
+      }
+
+      .mock-bubble-ai strong {
+        color: var(--text);
+      }
+
+      /* Real 1:1 Composer Box */
+      .composer-card {
+        position: relative;
+        width: 100%;
+        border-radius: 18px;
+        border: 1px solid var(--border-strong);
+        background: var(--composer-bg);
+        box-shadow: var(--composer-shadow);
+        padding: 14px 12px 10px;
+      }
+
+      .composer-input-placeholder {
+        padding: 2px 8px 18px;
+        font-size: 13.5px;
+        color: var(--text-faint);
+      }
+
+      .composer-footer {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .icon-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+
+      .send-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 999px;
+        border: 0;
+        background: linear-gradient(135deg, #6366f1, #4f46e5);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+
+      .model-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 26px;
+        padding: 0 8px;
+        border-radius: 7px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .model-chip span.effort {
+        color: var(--text-muted);
+        font-weight: 400;
+      }
+
+      /* HUD Strip inside composer footer */
+      .hud-wrap {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 8px;
+        container-type: inline-size;
+      }
+
+      .hud-inner {
+        width: 100%;
+        max-width: 720px;
+        display: flex;
+        align-items: center;
+        justify-content: space-evenly;
+        gap: 6px;
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .hud-sep {
+        width: 1px;
+        height: 11px;
+        background: var(--border-strong);
+        flex-shrink: 0;
+      }
+
+      .hud-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        padding: 0 6px;
+        border-radius: 6px;
+        white-space: nowrap;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+
+      .hud-item:hover {
+        background: var(--bg-pill);
+        color: var(--text);
+      }
+
+      .hud-btn {
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        position: relative;
+      }
+
+      .hud-btn.open {
+        background: var(--bg-pill);
+        color: var(--text);
+        box-shadow: 0 0 0 1px var(--border-strong);
+      }
+
+      .tps-dot {
+        position: relative;
+        width: 8px;
+        height: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .tps-dot.streaming::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: rgba(16, 185, 129, 0.55);
+        animation: ping 1.25s cubic-bezier(0, 0, 0.2, 1) infinite;
+      }
+
+      .tps-dot::after {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #94a3b8;
+      }
+
+      .tps-dot.streaming::after {
+        background: #10b981;
+      }
+
+      .tps-dot.tool::after {
+        background: #f59e0b;
+      }
+
+      @keyframes ping {
+        75%,
+        100% {
+          transform: scale(2);
+          opacity: 0;
+        }
+      }
+
+      .quota-track {
+        position: relative;
+        height: 4px;
+        width: 44px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--text) 14%, transparent);
+        transition: width 0.22s ease;
+      }
+
+      @container (min-width: 480px) {
+        .quota-track {
+          width: 68px;
+        }
+      }
+
+      @container (min-width: 640px) {
+        .quota-track {
+          width: 92px;
+        }
+      }
+
+      .quota-fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--text) 72%, transparent);
+      }
+
+      .quota-tick {
+        position: absolute;
+        top: -2px;
+        height: 8px;
+        width: 1px;
+        background: color-mix(in srgb, var(--text) 55%, transparent);
+        transform: translateX(-50%);
+      }
+
+      /* Context Inspector Popover (1:1 Replica) */
+      .inspector-anchor {
+        position: relative;
+        display: inline-flex;
+      }
+
+      .inspector-popover {
+        position: absolute;
+        bottom: calc(100% + 12px);
+        right: -18px;
+        width: 344px;
+        max-width: calc(100vw - 40px);
+        border-radius: 14px;
+        background: var(--popover-bg);
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+        box-shadow: var(--popover-shadow);
+        color: var(--text);
+        font-family: var(--sans);
+        z-index: 30;
+        transform-origin: bottom right;
+        transition: opacity 0.16s ease, transform 0.16s ease;
+      }
+
+      .inspector-popover.closed {
+        opacity: 0;
+        transform: translateY(6px) scale(0.97);
+        pointer-events: none;
+      }
+
+      .ins-sec {
+        padding: 12px 14px;
+      }
+
+      .ins-sec + .ins-sec {
+        border-top: 1px solid var(--border);
+      }
+
+      .ins-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .ins-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .ins-model-tag {
+        font-size: 10px;
+        font-family: var(--mono);
+        font-weight: 500;
+        padding: 2px 6px;
+        border-radius: 5px;
+        background: var(--bg-pill);
+        color: var(--text-muted);
+      }
+
+      .ins-pct {
+        font-size: 14px;
+        font-weight: 700;
+        font-family: var(--mono);
+      }
+
+      .ins-gauge {
+        position: relative;
+        height: 8px;
+        width: 100%;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--text) 10%, transparent);
+        margin-bottom: 8px;
+      }
+
+      .ins-gauge-fill {
+        height: 100%;
+        border-radius: 999px;
+        transition: width 0.25s ease, background-color 0.25s ease;
+      }
+
+      .ins-gauge-tick {
+        position: absolute;
+        top: -2px;
+        height: 12px;
+        width: 2px;
+        border-radius: 999px;
+        background: #f59e0b;
+        left: 80%;
+      }
+
+      .ins-row-meta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .ins-row-meta strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .ins-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .ins-card {
+        background: var(--bg-subtle);
+        border-radius: 8px;
+        padding: 7px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .ins-card-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 10px;
+        color: var(--text-muted);
+      }
+
+      .ins-card-val {
+        font-size: 12.5px;
+        font-weight: 600;
+        font-family: var(--mono);
+      }
+
+      .ins-card-sub {
+        font-size: 10px;
+        color: var(--text-faint);
+        font-family: var(--mono);
+      }
+
+      .hit-badge {
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(16, 185, 129, 0.16);
+        color: #10b981;
+        font-family: var(--mono);
+        font-weight: 600;
+        font-size: 10px;
+      }
+
+      .ttl-bar {
+        margin-top: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 5px 9px;
+        border-radius: 7px;
+        background: rgba(16, 185, 129, 0.12);
+        color: #10b981;
+        font-size: 11px;
+        font-family: var(--mono);
+      }
+
+      .stacked-bar {
+        display: flex;
+        height: 6px;
+        width: 100%;
+        border-radius: 999px;
+        overflow: hidden;
+        background: var(--bg-pill);
+        margin: 8px 0 9px;
+      }
+
+      .legend-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .legend-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+      }
+
+      .legend-left {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--text-muted);
+      }
+
+      .legend-swatch {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        flex-shrink: 0;
+      }
+
+      .legend-chip {
+        padding: 0 5px;
+        border-radius: 4px;
+        background: var(--bg-pill);
+        font-size: 10px;
+        font-family: var(--mono);
+      }
+
+      .legend-right {
+        font-family: var(--mono);
+        font-weight: 500;
+        color: var(--text);
+      }
+
+      .legend-right span {
+        color: var(--text-faint);
+        margin-left: 5px;
+        font-size: 10px;
+      }
+
+      .ins-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 12px;
+        background: var(--bg-subtle);
+        border-top: 1px solid var(--border);
+        border-radius: 0 0 14px 14px;
+      }
+
+      .ins-act-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--bg-elevated);
+        color: var(--text);
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        font-family: inherit;
+      }
+
+      .ins-act-btn:hover {
+        background: var(--bg-pill);
+      }
+
+      .ins-act-link {
+        margin-left: auto;
+        font-size: 11px;
+        color: var(--text-muted);
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+
+      /* Features Grid */
+      .section {
+        padding: 36px 0 64px;
+      }
+
+      .section-head {
+        margin-bottom: 28px;
+      }
+
+      .section-eyebrow {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--accent);
+        margin-bottom: 8px;
+      }
+
+      .section-head h2 {
+        margin: 0 0 8px;
+        font-size: 26px;
+        letter-spacing: -0.02em;
+      }
+
+      .section-head p {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 14.5px;
+      }
+
+      .features-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      @media (max-width: 880px) {
+        .features-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 600px) {
+        .features-grid {
+          grid-template-columns: 1fr;
+        }
+        .nav-links {
+          display: none;
+        }
+      }
+
+      .feature-card {
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: var(--bg-elevated);
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        transition: border-color 0.16s ease, transform 0.16s ease;
+      }
+
+      .feature-card:hover {
+        border-color: var(--border-strong);
+        transform: translateY(-2px);
+      }
+
+      .feature-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        display: grid;
+        place-items: center;
+        background: var(--bg-pill);
+        border: 1px solid var(--border);
+        font-size: 16px;
+      }
+
+      .feature-card h3 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .feature-card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--text-muted);
+      }
+
+      .spectrum-bar {
+        margin-top: auto;
+        padding-top: 6px;
+      }
+
+      .spectrum-strip {
+        height: 7px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, hsl(152 72% 43%) 0%, hsl(184 76% 44%) 25%, hsl(217 88% 55%) 50%, hsl(328 82% 55%) 78%, hsl(358 85% 55%) 100%);
+      }
+
+      .spectrum-labels {
+        display: flex;
+        justify-content: space-between;
+        font-size: 10px;
+        font-family: var(--mono);
+        color: var(--text-faint);
+        margin-top: 4px;
+      }
+
+      /* Install Box */
+      .install-card {
+        border-radius: 18px;
+        border: 1px solid var(--border);
+        background: var(--bg-elevated);
+        overflow: hidden;
+      }
+
+      .install-tabs {
+        display: flex;
+        border-bottom: 1px solid var(--border);
+        background: var(--bg-subtle);
+        padding: 0 14px;
+        gap: 6px;
+      }
+
+      .install-tab {
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 13px;
+        font-weight: 500;
+        padding: 12px 12px;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+        font-family: inherit;
+      }
+
+      .install-tab.active {
+        color: var(--text);
+        border-bottom-color: var(--accent);
+      }
+
+      .install-body {
+        padding: 20px;
+      }
+
+      .code-box {
+        position: relative;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        padding: 14px 16px;
+        font-family: var(--mono);
+        font-size: 12.5px;
+        line-height: 1.65;
+        color: var(--text);
+        overflow-x: auto;
+        white-space: pre-wrap;
+      }
+
+      .copy-btn {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--bg-elevated);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        cursor: pointer;
+        font-family: var(--sans);
+      }
+
+      .copy-btn:hover {
+        color: var(--text);
+        border-color: var(--border-strong);
+      }
+
+      .steps-inline {
+        margin-top: 16px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      @media (max-width: 700px) {
+        .steps-inline {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .step-mini {
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: var(--bg-subtle);
+        border: 1px solid var(--border);
+        font-size: 12.5px;
+        line-height: 1.55;
+        color: var(--text-muted);
+      }
+
+      .step-mini strong {
+        display: block;
+        color: var(--text);
+        margin-bottom: 4px;
+      }
+
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 28px 0 42px;
+        font-size: 12.5px;
+        color: var(--text-faint);
+      }
+
+      .footer-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      /* Clean headless capture modes for README screenshots */
+      body.capture-mode {
+        background: #090a0e;
+        background-image:
+          radial-gradient(560px 320px at 14% 12%, rgba(16, 185, 129, 0.16), transparent 68%),
+          radial-gradient(620px 360px at 86% 18%, rgba(59, 130, 246, 0.16), transparent 70%),
+          radial-gradient(500px 300px at 78% 88%, rgba(244, 63, 94, 0.12), transparent 72%);
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px;
+      }
+
+      body.capture-mode .nav,
+      body.capture-mode .hero,
+      body.capture-mode .section,
+      body.capture-mode footer,
+      body.capture-mode .playground-bar,
+      body.capture-mode .stage-hint {
+        display: none !important;
+      }
+
+      body.capture-mode main {
+        width: 100%;
+        display: flex;
+        justify-content: center;
+      }
+
+      body.capture-mode .playground-section {
+        padding: 0;
+        width: 100%;
+        max-width: 1140px;
+      }
+
+      body.capture-mode .playground-shell {
+        border-radius: 22px;
+        background: rgba(16, 18, 25, 0.75);
+        backdrop-filter: blur(20px);
+      }
+
+      body.capture-mode .stage {
+        min-height: 540px;
+        padding: 36px 32px 28px;
+      }
+
+      body.capture-mode .mock-msg-row {
+        display: none !important;
+      }
+
+      body.capture-strip .stage {
+        min-height: 0 !important;
+        padding: 24px 28px !important;
+        justify-content: center !important;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="nav">
+      <div class="container nav-inner">
+        <a class="brand" href="#">
+          <span class="brand-mark">HUD</span>
+          <span>T3 Code Composer HUD</span>
+          <span class="version-pill">v1.1.0</span>
+        </a>
+        <nav class="nav-links">
+          <a href="#playground">在线演示</a>
+          <a href="#features">核心功能</a>
+          <a href="#install">快速安装</a>
+        </nav>
+        <div class="nav-actions">
+          <button class="btn" id="themeToggle" type="button" title="切换明暗主题">☀ 亮色</button>
+          <a
+            class="btn btn-primary"
+            href="https://github.com/Daizhdd/t3code-composer-hud"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub 仓库 ↗
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container">
+          <div class="hero-badge">
+            <span class="hero-dot"></span>
+            <span>原生 Custom Frontend · 零侵入 · 更新不丢 · MIT 开源</span>
+          </div>
+          <h1>
+            让 T3 Code 输入框变成你的<br />
+            <span class="gradient-text">实时驾驶舱仪表条</span>
+          </h1>
+          <p>
+            一行丝滑融入输入框工具栏：实时纯解码 <strong>TPS</strong>、<strong>5h / 7d</strong> 滚动额度进度条、随占用率
+            <strong>绿 → 蓝 → 红</strong> 平滑变色的上下文圆圈，点击即弹出毛玻璃 <strong>Context Inspector</strong> 透视面板。
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="#install">⚡ 交给 Agent 一键安装</a>
+            <a
+              class="btn btn-lg"
+              href="https://github.com/Daizhdd/t3code-composer-hud/releases/latest"
+              target="_blank"
+              rel="noreferrer"
+            >
+              📦 下载 v1.1.0 补丁包
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section class="playground-section" id="playground">
+        <div class="container">
+          <div class="playground-shell">
+            <div class="playground-bar">
+              <div class="playground-title">
+                <div class="traffic">
+                  <span style="background: #ef4444"></span>
+                  <span style="background: #f59e0b"></span>
+                  <span style="background: #10b981"></span>
+                </div>
+                <span>交互演示台 · 点击上下文圆圈试试弹出透视卡片</span>
+              </div>
+              <div class="controls-row">
+                <div class="seg-control" role="group" aria-label="布局模式">
+                  <button class="seg-btn active" id="modeExpanded" type="button">展开全宽</button>
+                  <button class="seg-btn" id="modeCompact" type="button">详情栏开启</button>
+                </div>
+                <div class="seg-control" role="group" aria-label="TPS 状态">
+                  <button class="seg-btn active" id="tpsIdle" type="button">回合完成</button>
+                  <button class="seg-btn" id="tpsStreaming" type="button">流式吐字</button>
+                  <button class="seg-btn" id="tpsTool" type="button">工具执行</button>
+                </div>
+                <label class="slider-wrap">
+                  <span>上下文</span>
+                  <input id="ctxSlider" type="range" min="0" max="100" value="24" />
+                  <span class="mono tabular" id="ctxSliderVal" style="min-width: 30px">24%</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="stage">
+              <div class="stage-hint">
+                <span>💡 提示：直接点击右下角的</span>
+                <strong style="color: var(--text)">上下文圆圈</strong>
+                <span>开关透视弹窗，拖动滑块体验绿→蓝→红渐变</span>
+              </div>
+
+              <div class="mock-workspace" id="mockWorkspace">
+                <div class="mock-chat-col">
+                  <div class="mock-msg-row">
+                    <div class="mock-bubble-user">帮我把 T3 Code 输入框底部改成 TPS + 5h/7d 额度条 + 上下文透视圆圈</div>
+                    <div class="mock-bubble-ai">
+                      <strong>T3 Code</strong> · 已完成定制 HUD 构建并自动热刷新生效。点击底部上下文圆圈即可查看
+                      Input / Cached 命中率、缓存 TTL 倒计时、上下文构成估算，并支持一键 <code>/compact</code> 压缩。
+                    </div>
+                  </div>
+
+                  <!-- 1:1 Composer -->
+                  <div class="composer-card">
+                    <div class="composer-input-placeholder">想问什么都可以。@ 引用文件，$ 使用技能，/ 输入命令</div>
+                    <div class="composer-footer">
+                      <!-- Attach button -->
+                      <div class="icon-btn" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                        </svg>
+                      </div>
+
+                      <!-- Custom Status HUD -->
+                      <div class="hud-wrap">
+                        <div class="hud-inner">
+                          <!-- 1. TPS -->
+                          <div class="hud-item tabular" id="tpsItem">
+                            <span class="tps-dot" id="tpsDot"></span>
+                            <span id="tpsValue" style="font-weight: 600">153 tok/s</span>
+                          </div>
+
+                          <span class="hud-sep"></span>
+
+                          <!-- 2. 5h Quota -->
+                          <div class="hud-item tabular">
+                            <span>5h</span>
+                            <span class="quota-track">
+                              <span class="quota-fill" style="width: 91%"></span>
+                              <span class="quota-tick" style="left: 72%"></span>
+                            </span>
+                            <span style="font-weight: 600; color: var(--text)">91%</span>
+                          </div>
+
+                          <span class="hud-sep"></span>
+
+                          <!-- 3. 7d Quota -->
+                          <div class="hud-item tabular">
+                            <span>7d</span>
+                            <span class="quota-track">
+                              <span class="quota-fill" style="width: 78%"></span>
+                              <span class="quota-tick" style="left: 62%"></span>
+                            </span>
+                            <span style="font-weight: 600; color: var(--text)">78%</span>
+                          </div>
+
+                          <span class="hud-sep"></span>
+
+                          <!-- 4. Context Ring + Popover -->
+                          <div class="inspector-anchor">
+                            <button class="hud-item hud-btn open tabular" id="ctxRingBtn" type="button">
+                              <svg width="15" height="15" viewBox="0 0 15 15" style="transform: rotate(-90deg); overflow: visible">
+                                <circle cx="7.5" cy="7.5" r="6.4" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="2.2" />
+                                <circle id="ringArc" cx="7.5" cy="7.5" r="6.4" fill="none" stroke="hsl(182 75% 44%)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="40.21" stroke-dashoffset="30.56" />
+                              </svg>
+                              <span id="ringPct" style="font-weight: 600">24%</span>
+                            </button>
+
+                            <!-- Context Inspector Popover -->
+                            <div class="inspector-popover" id="inspectorPopover">
+                              <div class="ins-sec">
+                                <div class="ins-header">
+                                  <div class="ins-title-wrap">
+                                    <span id="insDot" style="width: 8px; height: 8px; border-radius: 50%; background: hsl(182 75% 44%)"></span>
+                                    <span>上下文透视</span>
+                                    <span class="ins-model-tag">gemini-4-neon</span>
+                                  </div>
+                                  <span class="ins-pct tabular" id="insPct">24%</span>
+                                </div>
+                                <div class="ins-gauge">
+                                  <div class="ins-gauge-fill" id="insGaugeFill" style="width: 24%; background: hsl(182 75% 44%)"></div>
+                                  <div class="ins-gauge-tick" title="自动压缩阈值 80%"></div>
+                                </div>
+                                <div class="ins-row-meta tabular">
+                                  <span>已用 <strong id="insUsed">240k</strong> / 1m</span>
+                                  <span>剩余 <strong id="insLeft">760k</strong></span>
+                                </div>
+                                <div class="ins-row-meta tabular" style="margin-top: 4px; font-size: 10px">
+                                  <span>自动压缩阈值 800k</span>
+                                  <span id="insUntilCompact">距自动压缩还剩 560k</span>
+                                </div>
+                              </div>
+
+                              <div class="ins-sec">
+                                <div class="ins-grid">
+                                  <div class="ins-card">
+                                    <div class="ins-card-label"><span>最新输入 (Input)</span></div>
+                                    <div class="ins-card-val tabular" id="insInput">231,420</div>
+                                  </div>
+                                  <div class="ins-card">
+                                    <div class="ins-card-label">
+                                      <span>缓存命中</span>
+                                      <span class="hit-badge">86%</span>
+                                    </div>
+                                    <div class="ins-card-val tabular" id="insCached">199,021</div>
+                                    <div class="ins-card-sub">写入 14.2k</div>
+                                  </div>
+                                  <div class="ins-card">
+                                    <div class="ins-card-label"><span>最新输出 (Output)</span></div>
+                                    <div class="ins-card-val tabular">8,580</div>
+                                    <div class="ins-card-sub">含思考 3.1k</div>
+                                  </div>
+                                  <div class="ins-card">
+                                    <div class="ins-card-label">
+                                      <span>本会话累计</span>
+                                      <span class="mono">12 轮</span>
+                                    </div>
+                                    <div class="ins-card-val tabular">1.8m 入 / 42k 出</div>
+                                  </div>
+                                </div>
+                                <div class="ttl-bar">
+                                  <span>⏱ Prompt 缓存保鲜中</span>
+                                  <strong id="ttlCountdown">剩 4m 38s</strong>
+                                </div>
+                              </div>
+
+                              <div class="ins-sec">
+                                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 600">
+                                  <span>上下文构成估算</span>
+                                  <span class="mono" style="font-size: 10px; font-weight: 400; color: var(--text-muted)">✦ 已压缩 1 次 (-78%)</span>
+                                </div>
+                                <div class="stacked-bar">
+                                  <div style="width: 34%; background: hsl(217 85% 58%)"></div>
+                                  <div style="width: 28%; background: hsl(38 92% 52%)"></div>
+                                  <div style="width: 20%; background: hsl(272 72% 60%)"></div>
+                                  <div style="width: 11%; background: hsl(152 68% 45%)"></div>
+                                  <div style="width: 7%; background: hsl(215 16% 56%)"></div>
+                                </div>
+                                <div class="legend-list">
+                                  <div class="legend-row">
+                                    <span class="legend-left"><span class="legend-swatch" style="background: hsl(217 85% 58%)"></span>系统 / MCP / 隐藏上下文</span>
+                                    <span class="legend-right" id="segSys">~82k<span>34%</span></span>
+                                  </div>
+                                  <div class="legend-row">
+                                    <span class="legend-left"><span class="legend-swatch" style="background: hsl(38 92% 52%)"></span>工具调用与输出 <span class="legend-chip">18 次</span></span>
+                                    <span class="legend-right" id="segTool">~67k<span>28%</span></span>
+                                  </div>
+                                  <div class="legend-row">
+                                    <span class="legend-left"><span class="legend-swatch" style="background: hsl(272 72% 60%)"></span>助手回复</span>
+                                    <span class="legend-right" id="segAst">~48k<span>20%</span></span>
+                                  </div>
+                                  <div class="legend-row">
+                                    <span class="legend-left"><span class="legend-swatch" style="background: hsl(152 68% 45%)"></span>用户消息</span>
+                                    <span class="legend-right" id="segUsr">~26k<span>11%</span></span>
+                                  </div>
+                                  <div class="legend-row">
+                                    <span class="legend-left"><span class="legend-swatch" style="background: hsl(215 16% 56%)"></span>思考过程</span>
+                                    <span class="legend-right" id="segRea">~17k<span>7%</span></span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div class="ins-actions">
+                                <button class="ins-act-btn" id="mockCompactBtn" type="button">压缩</button>
+                                <button class="ins-act-btn" id="mockResetBtn" type="button">清空重开</button>
+                                <button class="ins-act-btn" type="button">分叉</button>
+                                <span class="ins-act-link">完整用量 ↗</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Right Model + Send -->
+                      <div style="display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0">
+                        <div class="model-chip">
+                          <span style="color: #60a5fa; font-weight: 700">▲</span>
+                          <span>Neon</span>
+                          <span class="effort">High</span>
+                        </div>
+                        <div class="icon-btn" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>
+                        </div>
+                        <div class="send-btn" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 19V5" />
+                            <path d="m5 12 7-7 7 7" />
+                          </svg>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Optional Right Details Sidebar (to demonstrate compact vs expanded) -->
+                <aside class="mock-details-panel hidden" id="mockDetailsPanel">
+                  <div style="font-weight: 600; color: var(--text); font-size: 12px">右侧详情栏已展开</div>
+                  <div>输入框宽度收缩，HUD 自动切回紧凑间距与精致短条，不挤占模型与发送按钮。</div>
+                  <div style="padding: 8px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border)">
+                    <div style="font-size: 11px; margin-bottom: 4px">Antigravity</div>
+                    <div class="mono" style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text)">
+                      <span>Session 91%</span>
+                      <span>Weekly 78%</span>
+                    </div>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="features">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-eyebrow">Features</div>
+            <h2>把所有高频决策信息，克制地融进这一行</h2>
+            <p>不改官方后端、不占额外纵深、全部数据直连 T3 Code 原生状态流。</p>
+          </div>
+
+          <div class="features-grid">
+            <article class="feature-card">
+              <div class="feature-icon">⚡</div>
+              <h3>剔除工具耗时的纯解码 TPS</h3>
+              <p>
+                只统计 <code>assistant_message</code> / <code>reasoning</code> 真正吐字的活跃解码时间，自动跳过工具执行等待与 TTFT 前摇；工具运行时琥珀点冻结上段速度，回合结束用 Provider 上报的精确 <code>outputTokens</code> 校准。
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon">📊</div>
+              <h3>5h & 7d 双额度节奏进度条</h3>
+              <p>
+                直接复用官方限额解析逻辑，自动匹配当前 Provider 与模型，支持多账号池汇总。进度条内置<strong>时间节奏刻度线</strong>，消耗过快自动亮黄/红预警，悬停看重置倒计时，点击直达 <code>/usage</code>。
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon">🎯</div>
+              <h3>绿 → 蓝 → 红 HSL 平滑上下文圆圈</h3>
+              <p>
+                抛弃生硬分段色块与冗长比例数字，栏内只保留极简圆环 + 百分比。随着上下文使用率增长，圆环沿高饱和 HSL 色相平滑过渡，视觉直觉一眼感知水位。
+              </p>
+              <div class="spectrum-bar">
+                <div class="spectrum-strip"></div>
+                <div class="spectrum-labels">
+                  <span>0% 翠绿</span>
+                  <span>50% 科技蓝</span>
+                  <span>100% 警示红</span>
+                </div>
+              </div>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon">🔍</div>
+              <h3>点击弹出 Context Inspector 透视</h3>
+              <p>
+                点击上下文圆圈弹出原生毛玻璃卡片：水位与自动压缩警戒线、最新 Input / Cached 命中率 / TTL 实时倒计时、会话累计消耗、多色上下文构成估算条（含工具调用次数），以及一键 <code>/compact</code>、<code>/clear</code> 与 Fork。
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon">📐</div>
+              <h3>展开 / 紧凑双态自适应铺散</h3>
+              <p>
+                基于 CSS <code>@container</code> 与 <code>justify-evenly</code>：打开右侧详情栏时紧凑齐整；关闭详情栏全宽展开时 4 组指标自动等距舒展、进度条平滑拉长，绝不缩在角落或挤成一坨。
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon">🛡️</div>
+              <h3>零侵入挂载 · 升级不丢</h3>
+              <p>
+                通过 T3 Code 官方 <code>Use Custom Frontend…</code> 加载独立编译的 <code>dist</code> 目录。官方自动更新不会覆盖你的配置，且监听 <code>dist/index.html</code> 变动自动热刷新，随时可一键切回官方内置前端。
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="install">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-eyebrow">Quick Start</div>
+            <h2>两分钟装上，支持 Windows / macOS / Linux</h2>
+            <p>无需手动对照行号改代码，把仓库甩给你的 AI Agent 就能按本机精确版本自动编好。</p>
+          </div>
+
+          <div class="install-card">
+            <div class="install-tabs">
+              <button class="install-tab active" id="tabAgent" type="button">🤖 交给 AI Agent 一键安装（推荐）</button>
+              <button class="install-tab" id="tabManual" type="button">🛠 手动克隆与编译</button>
+            </div>
+            <div class="install-body">
+              <div id="panelAgent">
+                <div class="code-box" id="agentPromptBox">
+                  <button class="copy-btn" type="button" data-copy="agentPromptText">复制指令</button>
+<span id="agentPromptText">帮我克隆 https://github.com/Daizhdd/t3code-composer-hud 这个仓库，严格按照里面的 AGENT_INSTALL.md 自动检测我本机 T3 Code 版本、注入补丁并编译出匹配的自定义前端，最后告诉我可以直接在「使用自定义前端」里填入的 dist 绝对路径。</span>
+                </div>
+                <div class="steps-inline">
+                  <div class="step-mini">
+                    <strong>1. 自动对齐版本</strong>
+                    Agent 会自动读取你本机的 <code>server-runtime.json</code>，克隆完全匹配的 T3 Code 版本，零版本冲突。
+                  </div>
+                  <div class="step-mini">
+                    <strong>2. 桌面端挂载</strong>
+                    Windows 按 <code>Alt</code>（macOS 看顶部菜单栏）→ <code>查看 → 使用自定义前端…</code>，填入编译出的 <code>apps/web/dist</code>。
+                  </div>
+                  <div class="step-mini">
+                    <strong>3. 随时无损还原</strong>
+                    随时在菜单点击 <code>查看 → 恢复内置前端</code> 即可一键切回官方原版界面。
+                  </div>
+                </div>
+              </div>
+
+              <div id="panelManual" style="display: none">
+                <div class="code-box">
+                  <button class="copy-btn" type="button" data-copy="manualCmdText">复制命令</button>
+<span id="manualCmdText"># 1. 克隆本补丁仓库与官方 T3 Code（按你的 serverVersion 替换 tag）
+git clone https://github.com/Daizhdd/t3code-composer-hud.git
+git clone --depth 1 https://github.com/pingdotgg/t3code.git t3code-custom
+
+# 2. 复制组件并应用最小化补丁
+cp -r t3code-composer-hud/custom-hud t3code-custom/apps/web/src/components/custom-hud
+cd t3code-custom && git apply ../t3code-composer-hud/composer-hud.patch
+
+# 3. 仅安装前端依赖并构建 dist
+npx --yes pnpm@12.26.0 --filter @t3tools/web... install --config.engine-strict=false
+npx --yes pnpm@12.26.0 --filter @t3tools/web build</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <div>T3 Code Composer HUD · MIT License · Built for <strong>pingdotgg/t3code</strong></div>
+        <div style="display: flex; gap: 16px">
+          <a href="https://github.com/Daizhdd/t3code-composer-hud" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/Daizhdd/t3code-composer-hud/releases" target="_blank" rel="noreferrer">Releases</a>
+          <a href="https://github.com/Daizhdd/t3code-composer-hud/blob/main/AGENT_INSTALL.md" target="_blank" rel="noreferrer">Agent Guide</a>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      const COLOR_STOPS = [
+        { pct: 0, h: 152, s: 72, l: 43 },
+        { pct: 25, h: 184, s: 76, l: 44 },
+        { pct: 50, h: 217, s: 88, l: 55 },
+        { pct: 78, h: 328, s: 82, l: 55 },
+        { pct: 100, h: 358, s: 85, l: 55 },
+      ];
+
+      function interpolateColor(pct) {
+        const clamped = Math.max(0, Math.min(100, pct));
+        for (let i = 0; i < COLOR_STOPS.length - 1; i += 1) {
+          const a = COLOR_STOPS[i];
+          const b = COLOR_STOPS[i + 1];
+          if (clamped <= b.pct) {
+            const t = (clamped - a.pct) / (b.pct - a.pct);
+            return `hsl(${(a.h + (b.h - a.h) * t).toFixed(1)} ${(a.s + (b.s - a.s) * t).toFixed(1)}% ${(a.l + (b.l - a.l) * t).toFixed(1)}%)`;
+          }
+        }
+        return "hsl(358 85% 55%)";
+      }
+
+      const ringArc = document.getElementById("ringArc");
+      const ringPct = document.getElementById("ringPct");
+      const insPct = document.getElementById("insPct");
+      const insDot = document.getElementById("insDot");
+      const insGaugeFill = document.getElementById("insGaugeFill");
+      const insUsed = document.getElementById("insUsed");
+      const insLeft = document.getElementById("insLeft");
+      const insUntilCompact = document.getElementById("insUntilCompact");
+      const insInput = document.getElementById("insInput");
+      const insCached = document.getElementById("insCached");
+      const ctxSlider = document.getElementById("ctxSlider");
+      const ctxSliderVal = document.getElementById("ctxSliderVal");
+      const segSys = document.getElementById("segSys");
+      const segTool = document.getElementById("segTool");
+      const segAst = document.getElementById("segAst");
+      const segUsr = document.getElementById("segUsr");
+      const segRea = document.getElementById("segRea");
+
+      const CIRC = 2 * Math.PI * 6.4;
+
+      function updateContext(pct) {
+        const v = Math.max(0, Math.min(100, Number(pct)));
+        const color = interpolateColor(v);
+        const usedK = Math.round(v * 10);
+        const leftK = 1000 - usedK;
+        const untilCompactK = Math.max(0, 800 - usedK);
+        const inputNum = Math.round(usedK * 964);
+        const cachedNum = Math.round(inputNum * 0.86);
+
+        ctxSlider.value = String(v);
+        ctxSliderVal.textContent = `${v}%`;
+        ringArc.setAttribute("stroke", color);
+        ringArc.setAttribute("stroke-dashoffset", (CIRC * (1 - v / 100)).toFixed(2));
+        ringPct.textContent = `${v}%`;
+        ringPct.style.color = v >= 80 ? color : "";
+
+        insPct.textContent = `${v}%`;
+        insPct.style.color = v >= 75 ? color : "";
+        insDot.style.background = color;
+        insGaugeFill.style.width = `${Math.max(v, v > 0 ? 1 : 0)}%`;
+        insGaugeFill.style.background = color;
+        insUsed.textContent = usedK >= 1000 ? "1m" : `${usedK}k`;
+        insLeft.textContent = leftK >= 1000 ? "1m" : `${leftK}k`;
+        insUntilCompact.textContent = untilCompactK > 0 ? `距自动压缩还剩 ${untilCompactK}k` : "已达自动压缩阈值";
+        insUntilCompact.style.color = untilCompactK <= 50 ? "#f59e0b" : "";
+        insInput.textContent = inputNum.toLocaleString();
+        insCached.textContent = cachedNum.toLocaleString();
+
+        segSys.innerHTML = `~${Math.round(usedK * 0.34)}k<span>34%</span>`;
+        segTool.innerHTML = `~${Math.round(usedK * 0.28)}k<span>28%</span>`;
+        segAst.innerHTML = `~${Math.round(usedK * 0.2)}k<span>20%</span>`;
+        segUsr.innerHTML = `~${Math.round(usedK * 0.11)}k<span>11%</span>`;
+        segRea.innerHTML = `~${Math.round(usedK * 0.07)}k<span>7%</span>`;
+      }
+
+      ctxSlider.addEventListener("input", (e) => updateContext(e.target.value));
+      updateContext(24);
+
+      // Popover toggle
+      const ctxRingBtn = document.getElementById("ctxRingBtn");
+      const popover = document.getElementById("inspectorPopover");
+      ctxRingBtn.addEventListener("click", () => {
+        const isClosed = popover.classList.toggle("closed");
+        ctxRingBtn.classList.toggle("open", !isClosed);
+      });
+
+      document.getElementById("mockCompactBtn").addEventListener("click", () => {
+        const cur = Number(ctxSlider.value);
+        updateContext(Math.max(12, Math.round(cur * 0.25)));
+      });
+      document.getElementById("mockResetBtn").addEventListener("click", () => updateContext(0));
+
+      // Expanded vs Compact toggle
+      const modeExpanded = document.getElementById("modeExpanded");
+      const modeCompact = document.getElementById("modeCompact");
+      const detailsPanel = document.getElementById("mockDetailsPanel");
+      modeExpanded.addEventListener("click", () => {
+        modeExpanded.classList.add("active");
+        modeCompact.classList.remove("active");
+        detailsPanel.classList.add("hidden");
+      });
+      modeCompact.addEventListener("click", () => {
+        modeCompact.classList.add("active");
+        modeExpanded.classList.remove("active");
+        detailsPanel.classList.remove("hidden");
+      });
+
+      // TPS State toggle
+      const tpsDot = document.getElementById("tpsDot");
+      const tpsValue = document.getElementById("tpsValue");
+      const tpsBtns = [
+        document.getElementById("tpsIdle"),
+        document.getElementById("tpsStreaming"),
+        document.getElementById("tpsTool"),
+      ];
+      let streamTimer = null;
+
+      function setTpsMode(mode) {
+        tpsBtns.forEach((b) => b.classList.remove("active"));
+        clearInterval(streamTimer);
+        tpsDot.className = "tps-dot";
+        if (mode === "idle") {
+          tpsBtns[0].classList.add("active");
+          tpsValue.textContent = "153 tok/s";
+        } else if (mode === "streaming") {
+          tpsBtns[1].classList.add("active");
+          tpsDot.classList.add("streaming");
+          streamTimer = setInterval(() => {
+            const v = (138 + Math.random() * 24).toFixed(1);
+            tpsValue.textContent = `${v} tok/s`;
+          }, 420);
+        } else {
+          tpsBtns[2].classList.add("active");
+          tpsDot.classList.add("tool");
+          tpsValue.textContent = "146.8 tok/s";
+        }
+      }
+      tpsBtns[0].addEventListener("click", () => setTpsMode("idle"));
+      tpsBtns[1].addEventListener("click", () => setTpsMode("streaming"));
+      tpsBtns[2].addEventListener("click", () => setTpsMode("tool"));
+
+      // Prompt cache live countdown (skip interval in static capture mode)
+      let ttlSec = 278;
+      const ttlEl = document.getElementById("ttlCountdown");
+      const isCapture = new URLSearchParams(location.search).has("capture");
+      if (!isCapture) {
+        setInterval(() => {
+          ttlSec = ttlSec > 1 ? ttlSec - 1 : 300;
+          const m = Math.floor(ttlSec / 60);
+          const s = ttlSec % 60;
+          ttlEl.textContent = `剩 ${m}m ${String(s).padStart(2, "0")}s`;
+        }, 1000);
+      }
+
+      // Theme toggle
+      const themeToggle = document.getElementById("themeToggle");
+      themeToggle.addEventListener("click", () => {
+        const isDark = document.documentElement.classList.toggle("dark");
+        themeToggle.textContent = isDark ? "☀ 亮色" : "☾ 暗色";
+      });
+
+      // Install tabs & copy
+      const tabAgent = document.getElementById("tabAgent");
+      const tabManual = document.getElementById("tabManual");
+      const panelAgent = document.getElementById("panelAgent");
+      const panelManual = document.getElementById("panelManual");
+      tabAgent.addEventListener("click", () => {
+        tabAgent.classList.add("active");
+        tabManual.classList.remove("active");
+        panelAgent.style.display = "block";
+        panelManual.style.display = "none";
+      });
+      tabManual.addEventListener("click", () => {
+        tabManual.classList.add("active");
+        tabAgent.classList.remove("active");
+        panelManual.style.display = "block";
+        panelAgent.style.display = "none";
+      });
+
+      document.querySelectorAll(".copy-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const target = document.getElementById(btn.dataset.copy);
+          if (!target) return;
+          try {
+            await navigator.clipboard.writeText(target.textContent.trim());
+            const prev = btn.textContent;
+            btn.textContent = "✓ 已复制";
+            setTimeout(() => (btn.textContent = prev), 1600);
+          } catch {}
+        });
+      });
+
+      // URL params for headless README screenshot generation
+      const params = new URLSearchParams(location.search);
+      const capture = params.get("capture");
+      if (capture) {
+        document.body.classList.add("capture-mode");
+        if (params.get("theme") === "light") {
+          document.documentElement.classList.remove("dark");
+        }
+        if (params.get("pct")) updateContext(Number(params.get("pct")));
+        if (capture === "compact") {
+          document.body.classList.add("capture-strip");
+          modeCompact.click();
+          popover.classList.add("closed");
+          ctxRingBtn.classList.remove("open");
+        } else if (capture === "expanded") {
+          document.body.classList.add("capture-strip");
+          modeExpanded.click();
+          popover.classList.add("closed");
+          ctxRingBtn.classList.remove("open");
+        } else if (capture === "hero") {
+          modeExpanded.click();
+          popover.classList.remove("closed");
+          ctxRingBtn.classList.add("open");
+          setTpsMode("streaming");
+          clearInterval(streamTimer);
+          tpsValue.textContent = "153 tok/s";
+        }
+      }
+    </script>
+  </body>
+</html>
