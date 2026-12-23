@@ -1,0 +1,85 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 7f57dfa2..9d195064 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -429,6 +429,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
+ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
+ import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+ import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
++import { ComposerStatusHud } from "./custom-hud/ComposerStatusHud";
+ import { ComposerSurface } from "./chat/ComposerSurface";
+ import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
+ import {
+@@ -4672,6 +4673,19 @@ export default function ChatView(props: ChatViewProps) {
+                                   queuedRunEdit.canMoveEditToStash
+                                 }
+                                 onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
++                                customStatusHud={
++                                  <ComposerStatusHud
++                                    environmentId={environmentId}
++                                    threadId={activeThreadId}
++                                    providerInstanceId={activeProviderInstanceId}
++                                    model={activeUsageModel}
++                                    sources={
++                                      serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
++                                    }
++                                    contextWindow={activeContextWindow}
++                                    cwd={gitCwd}
++                                  />
++                                }
+                               />
+                             )}
+                           </div>
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index d009c0da..cd11a43b 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -616,6 +616,7 @@ export interface ChatComposerProps {
+   onMoveEditingQueuedMessageToStash?:
+     | ((move: QueuedMessageStashMove) => Promise<boolean>)
+     | undefined;
++  customStatusHud?: React.ReactNode;
+ 
+   onCompactContext: () => void;
+   onSend: (
+@@ -5449,7 +5450,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                     "hidden sm:flex",
+                 )}
+               >
+-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
++                {composerAttachButton ? <div className="me-1.5 shrink-0">{composerAttachButton}</div> : null}
+                 {keys.length > 0 ? (
+                   <Button
+                     type="button"
+@@ -5461,20 +5462,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                       ? gt`Secure key`
+                       : gt`Secure all (${{ count: keys.length }})`}
+                   </Button>
+-                ) : null}
++                ) : (
++                  props.customStatusHud
++                )}
+                 <div
+                   data-chat-composer-actions="right"
+                   data-chat-composer-transition-actions="true"
+                   data-chat-composer-primary-actions-compact={
+                     isComposerPrimaryActionsCompact ? "true" : "false"
+                   }
+-                  className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
++                  className={cn(
++                    "relative flex min-w-0 flex-nowrap items-center justify-end gap-2",
++                    keys.length === 0 && props.customStatusHud ? "shrink" : "flex-1",
++                  )}
+                 >
+                   <div
+                     ref={attachExpandedComposerControls}
+                     data-chat-composer-controls="footer"
+                     data-chat-composer-footer-controls="true"
+-                    className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
++                    className={cn(
++                      "relative flex min-w-0 items-center justify-end gap-0.5",
++                      keys.length === 0 && props.customStatusHud ? "shrink" : "flex-1",
++                    )}
+                   >
+                     {composerControls}
+                   </div>
