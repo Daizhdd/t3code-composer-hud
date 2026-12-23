@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 7f57dfa2..9d195064 100644
+index 7f57dfa2..84418818 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -429,6 +429,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
@@ -10,7 +10,7 @@ index 7f57dfa2..9d195064 100644
  import { ComposerSurface } from "./chat/ComposerSurface";
  import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
  import {
-@@ -4672,6 +4673,19 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4672,6 +4673,28 @@ export default function ChatView(props: ChatViewProps) {
                                    queuedRunEdit.canMoveEditToStash
                                  }
                                  onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
@@ -25,6 +25,15 @@ index 7f57dfa2..9d195064 100644
 +                                    }
 +                                    contextWindow={activeContextWindow}
 +                                    cwd={gitCwd}
++                                    contextActions={{
++                                      onCompactContext: onComposerCompactContextStable,
++                                      compactDisabled,
++                                      compactUnavailable: compactThreadUnavailable,
++                                      onFreshSession: freshSessionCommandAvailable
++                                        ? armFreshSessionStable
++                                        : undefined,
++                                      onForkLatest,
++                                    }}
 +                                  />
 +                                }
                                />

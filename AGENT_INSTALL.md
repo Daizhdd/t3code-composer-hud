@@ -9,7 +9,9 @@
 ## 目录内容
 
 - `custom-hud/ComposerStatusHud.tsx` — HUD 容器 + TPS 徽章
-- `custom-hud/ContextRing.tsx` — 绿→蓝→红 HSL 平滑渐变上下文圆环（悬停显示完整 token/缓存/压缩阈值明细）
+- `custom-hud/ContextRing.tsx` — 绿→蓝→红 HSL 平滑渐变上下文圆环（点击弹出 Context Inspector）
+- `custom-hud/ContextInspectorPopover.tsx` — 上下文透视毛玻璃弹窗（水位、缓存命中/TTL、构成估算、一键压缩/重开/分叉）
+- `custom-hud/contextInspectorData.ts` — 会话 Token 累计与上下文构成分析 Hook
 - `custom-hud/QuotaBars.tsx` — 5h / 7d 双额度进度条（跟随客户端 `usageLimitsShowUsed` 设置，点击直达 `/usage`）
 - `custom-hud/useLiveTps.ts` — 基于流式文本项活跃解码时间的 TPS 计算 Hook（自动剔除 `tool_call` 执行等待时间与 TTFT）
 - `composer-hud.patch` — 对官方 `ChatView.tsx` 和 `ChatComposer.tsx` 的最小化挂载补丁
@@ -79,6 +81,13 @@ npx --yes pnpm@12.26.0 --filter @t3tools/web... install --config.engine-strict=f
             sources={serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES}
             contextWindow={activeContextWindow}
             cwd={gitCwd}
+            contextActions={{
+              onCompactContext: onComposerCompactContextStable,
+              compactDisabled,
+              compactUnavailable: compactThreadUnavailable,
+              onFreshSession: freshSessionCommandAvailable ? armFreshSessionStable : undefined,
+              onForkLatest,
+            }}
           />
         }
         ```

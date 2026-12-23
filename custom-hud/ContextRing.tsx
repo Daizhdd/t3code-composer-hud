@@ -1,11 +1,17 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import { useGT, useMessages } from "gt-react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { useState } from "react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
-import { formatContextWindowCompactionMessage } from "../chat/compaction.logic";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import {
+  ContextInspectorContent,
+  type ContextInspectorActions,
+} from "./ContextInspectorPopover";
 
 const RING_SIZE = 15;
 const RING_STROKE = 2.2;
@@ -28,7 +34,7 @@ const COLOR_STOPS: ReadonlyArray<{ pct: number; h: number; s: number; l: number 
   { pct: 100, h: 358, s: 85, l: 55 },
 ];
 
-function interpolateContextColor(pct: number): string {
+export function interpolateContextColor(pct: number): string {
   const clamped = Math.max(0, Math.min(100, pct));
   for (let i = 0; i < COLOR_STOPS.length - 1; i += 1) {
     const start = COLOR_STOPS[i]!;
@@ -46,13 +52,21 @@ function interpolateContextColor(pct: number): string {
 }
 
 export function ContextRing({
+  environmentId,
+  threadId,
   usage,
+  model,
+  actions,
 }: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId | null;
   readonly usage: ContextWindowSnapshot | null;
+  readonly model: string | null;
+  readonly actions: ContextInspectorActions;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const locale = useFormattingLocale();
+  const [open, setOpen] = useState(false);
 
   const maxTokens = usage?.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
   const usedTokens = usage?.usedTokens ?? 0;
@@ -73,108 +87,103 @@ export function ContextRing({
     pct !== null ? RING_CIRCUMFERENCE * (1 - pct / 100) : RING_CIRCUMFERENCE;
 
   const formattedUsed = formatContextWindowTokens(usedTokens, locale);
-  const { inputTokens = null, cachedInputTokens = null, outputTokens = null } = usage ?? {};
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <div
-            tabIndex={0}
-            aria-label={
-              roundedPct !== null
-                ? gt`Context: ${{ used: roundedPct }}% used`
-                : gt`Context: ${{ usedTokens: formattedUsed }} tokens`
-            }
-            className={cn(
-              "group/ctx inline-flex h-6 cursor-default items-center gap-1.5 rounded-md px-1.5 text-[11px] leading-none tabular-nums transition-colors outline-none",
-              "hover:bg-foreground/[0.05] focus-visible:ring-1 focus-visible:ring-ring",
-              roundedPct !== null && roundedPct >= 80
-                ? "text-error-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          />
-        }
-      >
-        <svg
-          width={RING_SIZE}
-          height={RING_SIZE}
-          viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-          className="shrink-0 -rotate-90 overflow-visible"
-          aria-hidden="true"
-        >
-          {/* Subtle Track */}
-          <circle
-            cx={RING_SIZE / 2}
-            cy={RING_SIZE / 2}
-            r={RING_RADIUS}
-            fill="none"
-            strokeWidth={RING_STROKE}
-            className="stroke-foreground/15"
-          />
-          {/* Smooth Green -> Blue -> Red Progress Arc */}
-          <circle
-            cx={RING_SIZE / 2}
-            cy={RING_SIZE / 2}
-            r={RING_RADIUS}
-            fill="none"
-            stroke={activeColor}
-            strokeWidth={RING_STROKE}
-            strokeLinecap="round"
-            strokeDasharray={RING_CIRCUMFERENCE}
-            strokeDashoffset={strokeOffset}
-            className="transition-[stroke-dashoffset,stroke] duration-300 ease-out"
-          />
-          {/* Optional auto-compact threshold tick */}
-          {thresholdAngle !== null ? (
-            <line
-              x1={RING_SIZE / 2 + RING_RADIUS - 1.5}
-              y1={RING_SIZE / 2}
-              x2={RING_SIZE / 2 + RING_RADIUS + 1.5}
-              y2={RING_SIZE / 2}
-              strokeWidth={1.2}
-              transform={`rotate(${thresholdAngle} ${RING_SIZE / 2} ${RING_SIZE / 2})`}
-              className="stroke-foreground/55"
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip disabled={open}>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={
+                    roundedPct !== null
+                      ? gt`Context: ${{ used: roundedPct }}% used`
+                      : gt`Context: ${{ usedTokens: formattedUsed }} tokens`
+                  }
+                  className={cn(
+                    "group/ctx inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[11px] leading-none tabular-nums transition-colors outline-none",
+                    "hover:bg-foreground/[0.06] data-popup-open:bg-foreground/[0.09] focus-visible:ring-1 focus-visible:ring-ring",
+                    roundedPct !== null && roundedPct >= 80
+                      ? "text-error-foreground"
+                      : "text-muted-foreground hover:text-foreground data-popup-open:text-foreground",
+                  )}
+                />
+              }
             />
-          ) : null}
-        </svg>
-        <span className="font-medium whitespace-nowrap">
-          {roundedPct !== null ? `${roundedPct}%` : usedTokens > 0 ? formattedUsed : "0%"}
-        </span>
-      </TooltipTrigger>
-      <TooltipPopup side="top" sideOffset={8}>
-        <div className="flex flex-col gap-0.5 text-xs">
-          <span className="font-medium text-foreground">
-            {roundedPct !== null
-              ? `上下文已用 ${roundedPct}%`
-              : usedTokens > 0
-                ? `上下文已用 ${formattedUsed} tokens`
-                : "新会话 · 暂无上下文消耗"}
+          }
+        >
+          <svg
+            width={RING_SIZE}
+            height={RING_SIZE}
+            viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+            className="shrink-0 -rotate-90 overflow-visible"
+            aria-hidden="true"
+          >
+            {/* Subtle Track */}
+            <circle
+              cx={RING_SIZE / 2}
+              cy={RING_SIZE / 2}
+              r={RING_RADIUS}
+              fill="none"
+              strokeWidth={RING_STROKE}
+              className="stroke-foreground/15"
+            />
+            {/* Smooth Green -> Blue -> Red Progress Arc */}
+            <circle
+              cx={RING_SIZE / 2}
+              cy={RING_SIZE / 2}
+              r={RING_RADIUS}
+              fill="none"
+              stroke={activeColor}
+              strokeWidth={RING_STROKE}
+              strokeLinecap="round"
+              strokeDasharray={RING_CIRCUMFERENCE}
+              strokeDashoffset={strokeOffset}
+              className="transition-[stroke-dashoffset,stroke] duration-300 ease-out"
+            />
+            {/* Optional auto-compact threshold tick */}
+            {thresholdAngle !== null ? (
+              <line
+                x1={RING_SIZE / 2 + RING_RADIUS - 1.5}
+                y1={RING_SIZE / 2}
+                x2={RING_SIZE / 2 + RING_RADIUS + 1.5}
+                y2={RING_SIZE / 2}
+                strokeWidth={1.2}
+                transform={`rotate(${thresholdAngle} ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+                className="stroke-foreground/55"
+              />
+            ) : null}
+          </svg>
+          <span className="font-medium whitespace-nowrap">
+            {roundedPct !== null ? `${roundedPct}%` : usedTokens > 0 ? formattedUsed : "0%"}
           </span>
-          {usage && maxTokens !== null ? (
-            <span className="text-muted-foreground tabular-nums">
-              {usage.usedTokens.toLocaleString(locale)} / {maxTokens.toLocaleString(locale)} tokens
-            </span>
-          ) : null}
-          {inputTokens !== null ? (
-            <span className="text-muted-foreground tabular-nums">
-              {cachedInputTokens !== null && cachedInputTokens > 0
-                ? `输入 ${inputTokens.toLocaleString(locale)} · 缓存命中 ${cachedInputTokens.toLocaleString(locale)}`
-                : `输入 ${inputTokens.toLocaleString(locale)}`}
-            </span>
-          ) : null}
-          {outputTokens !== null ? (
-            <span className="text-muted-foreground tabular-nums">
-              输出 {outputTokens.toLocaleString(locale)}
-            </span>
-          ) : null}
-          {threshold !== null && threshold > 0 ? (
-            <span className="text-muted-foreground">
-              {formatContextWindowCompactionMessage(threshold, m, locale)}
-            </span>
-          ) : null}
-        </div>
-      </TooltipPopup>
-    </Tooltip>
+        </TooltipTrigger>
+        <TooltipPopup side="top" sideOffset={8}>
+          <span className="text-xs">
+            {roundedPct !== null
+              ? `上下文 ${roundedPct}% · 点击查看透视详情`
+              : usedTokens > 0
+                ? `上下文 ${formattedUsed} · 点击查看透视详情`
+                : "点击查看上下文详情"}
+          </span>
+        </TooltipPopup>
+      </Tooltip>
+
+      <PopoverPopup side="top" align="end" sideOffset={10} padding="none">
+        {open ? (
+          <ContextInspectorContent
+            environmentId={environmentId}
+            threadId={threadId}
+            usage={usage}
+            model={model}
+            accentColor={activeColor}
+            actions={actions}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </PopoverPopup>
+    </Popover>
   );
 }

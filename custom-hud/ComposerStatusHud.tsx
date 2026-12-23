@@ -9,6 +9,7 @@ import { GaugeIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import type { ContextInspectorActions } from "./ContextInspectorPopover";
 import { ContextRing } from "./ContextRing";
 import { QuotaBars } from "./QuotaBars";
 import { useLiveTps, type TpsSnapshot } from "./useLiveTps";
@@ -21,6 +22,7 @@ export interface ComposerStatusHudProps {
   readonly sources: UsageLimitSourceSnapshots;
   readonly contextWindow: ContextWindowSnapshot | null;
   readonly cwd: string | null;
+  readonly contextActions?: ContextInspectorActions;
 }
 
 function formatTpsValue(tps: number): string {
@@ -114,6 +116,7 @@ export function ComposerStatusHud({
   sources,
   contextWindow,
   cwd,
+  contextActions,
 }: ComposerStatusHudProps) {
   const tpsSnapshot = useLiveTps(environmentId, threadId);
 
@@ -141,8 +144,14 @@ export function ComposerStatusHud({
 
         <span aria-hidden="true" className="h-2.5 w-px shrink-0 bg-border/50" />
 
-        {/* 3. Context Ring (Green -> Blue -> Red) + Percentage only */}
-        <ContextRing usage={contextWindow} />
+        {/* 3. Context Ring (Green -> Blue -> Red) + Clickable Context Inspector Popover */}
+        <ContextRing
+          environmentId={environmentId}
+          threadId={threadId}
+          usage={contextWindow}
+          model={model}
+          actions={contextActions ?? {}}
+        />
       </div>
     </div>
   );
