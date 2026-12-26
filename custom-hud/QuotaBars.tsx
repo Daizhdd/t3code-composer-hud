@@ -102,17 +102,10 @@ function buildQuotaBarItem(
   m: ReturnType<typeof useMessages>,
 ): QuotaBarItem {
   const pool = "members" in window ? window : null;
-  const weeklyMembers =
-    pool?.kind === "weekly" && pool.columns.length > 1
-      ? pool.columns.filter((column) => column.window !== null)
-      : null;
-
-  let left = pool ? pool.remainingPercent : remainingPercent(window);
-  if (weeklyMembers && weeklyMembers.length > 0) {
-    const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
-    left = Math.round(100 - used / weeklyMembers.length);
-  }
-  left = Math.max(0, Math.min(100, Math.round(left)));
+  // Trust pool.remainingPercent directly so multi-plan pools stay capacity-weighted
+  // and consistent with the /usage page.
+  const rawLeft = pool ? pool.remainingPercent : remainingPercent(window);
+  const left = Math.max(0, Math.min(100, Math.round(rawLeft)));
 
   const displayedPercent = usageLimitDisplayPercent(left, showUsed);
   const pace = pool ? pool.pace : paceOf(window, now);

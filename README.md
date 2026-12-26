@@ -11,7 +11,7 @@
 
 **实时纯解码 TPS** · **5h / 7d 滚动额度双进度条** · **绿 → 蓝 → 红渐变上下文圆圈** · **点击弹出 Context Inspector 透视卡片**
 
-[✨ 在线交互演示](https://daizhdd.github.io/t3code-composer-hud/) · [⚡ Agent 一键安装](#方式一交给-ai-agent-一键自动安装推荐) · [📦 下载 v1.1.0 补丁包](https://github.com/Daizhdd/t3code-composer-hud/releases/latest) · [📖 Agent 安装手册](./AGENT_INSTALL.md)
+[✨ 在线交互演示](https://daizhdd.github.io/t3code-composer-hud/) · [⚡ Agent 一键安装](#方式一交给-ai-agent-一键自动安装推荐) · [📦 下载 v1.1.2 补丁包](https://github.com/Daizhdd/t3code-composer-hud/releases/latest) · [📖 Agent 安装手册](./AGENT_INSTALL.md)
 
 <br />
 
@@ -135,6 +135,7 @@ t3code-composer-hud/
 
 ## 📝 更新日志
 
+- **`v1.1.2`** — 修复多项数据统计边界缺陷：`useLiveTps` 严格限定当前 run 的 `turnTokenUsage.outputTokens` 并移除跨 run 与 `tokenUsage` 快照兜底；`QuotaBars` 保留多套餐账号池的容量加权剩余额度（与 `/usage` 页面对齐）；`contextInspectorData` 过滤已回滚 run、退役 `providerThreadId` 与 `promptDropped` 轮次，拆分窗口内与全会话累计工具调用次数，并统一上下文构成百分比分母消除二次缩放失真。
 - **`v1.1.1`** — 修复自定义前端在 T3 Code Nightly 版下显示旧稳定版号、误报「1 台机器仍在运行稳定版」且无法切换更新通道的问题：新增 `desktop-version-sync.patch`（优先读取 Electron 桥接实时上报的 `updateState.currentVersion`），并在安装指南与构建步骤中要求显式传入当前 `APP_VERSION`。
 - **`v1.1.0`** — 新增点击上下文圆圈弹出的 **Context Inspector 透视卡片**（水位、自动压缩警戒线、Token 与缓存命中/TTL 倒计时、多色上下文构成估算条、历史压缩记录、一键 `/compact` / `/clear` / Fork / Usage）；同步上线 GitHub Pages 在线交互演示页。
 - **`v1.0.0`** — 首个稳定版：单行融合进输入框底栏、`TPS → 5h/7d → 上下文圆圈` 顺序、展开态 `@container` 等距铺散、绿→蓝→红 HSL 渐变圆环、剔除工具耗时的纯解码 TPS 算法。

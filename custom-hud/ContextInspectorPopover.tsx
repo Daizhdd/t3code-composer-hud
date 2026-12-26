@@ -297,6 +297,7 @@ export function ContextInspectorContent({
                 title={`${seg.label}: ~${formatContextWindowTokens(seg.tokens, locale)} (${Math.round(seg.percent)}%)`}
                 style={{
                   width: `${seg.percent}%`,
+                  minWidth: "2px",
                   backgroundColor: seg.color,
                 }}
                 className="h-full transition-[width] duration-300 first:rounded-s-full last:rounded-e-full"

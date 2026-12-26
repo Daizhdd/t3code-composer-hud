@@ -165,7 +165,9 @@ function extractRunMetrics(projection: OrchestrationV2ThreadProjection | null): 
     }
   }
 
-  // Sum provider-reported outputTokens across turns belonging to this run's attempts
+  // Sum provider-reported turnTokenUsage.outputTokens strictly for this run's attempts.
+  // Do not fall back to tokenUsage.outputTokens (which can be a last-step context snapshot)
+  // or to prior runs' providerTurns, which would misreport TPS across runs.
   let reportedOutputTokens: number | null = null;
   if (runId !== null) {
     const attemptIds = new Set(
@@ -174,8 +176,9 @@ function extractRunMetrics(projection: OrchestrationV2ThreadProjection | null): 
     let turnSum = 0;
     let hasReported = false;
     for (const turn of projection.providerTurns) {
-      if (turn.runAttemptId !== null && !attemptIds.has(turn.runAttemptId)) continue;
-      const out = turn.turnTokenUsage?.outputTokens ?? turn.tokenUsage?.outputTokens;
+      if (turn.promptDropped === true) continue;
+      if (turn.runAttemptId === null || !attemptIds.has(turn.runAttemptId)) continue;
+      const out = turn.turnTokenUsage?.outputTokens;
       if (typeof out === "number" && out > 0) {
         turnSum += out;
         hasReported = true;
@@ -183,17 +186,6 @@ function extractRunMetrics(projection: OrchestrationV2ThreadProjection | null): 
     }
     if (hasReported) {
       reportedOutputTokens = turnSum;
-    } else {
-      const latestTurn = projection.providerTurns.findLast(
-        (turn) =>
-          turn.turnTokenUsage?.outputTokens !== undefined ||
-          turn.tokenUsage?.outputTokens !== undefined,
-      );
-      const fallbackOut =
-        latestTurn?.turnTokenUsage?.outputTokens ?? latestTurn?.tokenUsage?.outputTokens ?? null;
-      if (typeof fallbackOut === "number" && fallbackOut > 0) {
-        reportedOutputTokens = fallbackOut;
-      }
     }
   }
 

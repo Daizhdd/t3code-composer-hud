@@ -119,10 +119,14 @@ function computeReport(
   let promptCacheExpiresAtMs: number | null = null;
   let latestModel: string | null = fallbackModel;
 
+  const rolledBackRuns = new Set(
+    projection
+      ? projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id)
+      : [],
+  );
+  const activeProviderThreadId = projection?.thread.activeProviderThreadId ?? null;
+
   if (projection) {
-    const rolledBackRuns = new Set(
-      projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
-    );
     const discardedAttempts = new Set(
       projection.attempts
         .filter((attempt) => rolledBackRuns.has(attempt.runId))
@@ -130,6 +134,7 @@ function computeReport(
     );
 
     for (const turn of projection.providerTurns) {
+      if (turn.promptDropped === true) continue;
       if (turn.runAttemptId !== null && discardedAttempts.has(turn.runAttemptId)) continue;
       turnCount += 1;
       if (turn.model) latestModel = turn.model;
@@ -179,16 +184,38 @@ function computeReport(
   let assistantTokens = 0;
   let reasoningTokens = 0;
   let toolTokens = 0;
-  let toolCallCount = 0;
+  let contextToolCallCount = 0;
+  let sessionToolCallCount = 0;
   let compactionCount = 0;
   let lastBefore: number | null = null;
   let lastAfter: number | null = null;
 
   if (projection) {
+    const isRetiredProviderItem = (providerThreadId: string | null): boolean =>
+      activeProviderThreadId !== null &&
+      providerThreadId !== null &&
+      providerThreadId !== activeProviderThreadId;
+
+    const isToolItem = (type: string): boolean =>
+      type === "command_execution" ||
+      type === "file_change" ||
+      type === "file_search" ||
+      type === "web_search" ||
+      type === "dynamic_tool" ||
+      type === "subagent";
+
     let lastCompactionIdx = -1;
     for (let i = 0; i < projection.turnItems.length; i += 1) {
       const item = projection.turnItems[i]!;
-      if (item.type === "compaction" && item.status === "completed") {
+      if (item.runId !== null && rolledBackRuns.has(item.runId)) continue;
+      if (isToolItem(item.type)) {
+        sessionToolCallCount += 1;
+      }
+      if (
+        item.type === "compaction" &&
+        item.status === "completed" &&
+        !isRetiredProviderItem(item.providerThreadId)
+      ) {
         compactionCount += 1;
         lastCompactionIdx = i;
         lastBefore = item.beforeTokenCount ?? null;
@@ -199,6 +226,8 @@ function computeReport(
     const startIdx = lastCompactionIdx >= 0 ? lastCompactionIdx + 1 : 0;
     for (let i = startIdx; i < projection.turnItems.length; i += 1) {
       const item = projection.turnItems[i]!;
+      if (item.runId !== null && rolledBackRuns.has(item.runId)) continue;
+      if (isRetiredProviderItem(item.providerThreadId)) continue;
       switch (item.type) {
         case "user_message":
           userTokens += estimateTokens(item.text);
@@ -213,35 +242,35 @@ function computeReport(
           reasoningTokens += estimateTokens(item.text);
           break;
         case "command_execution":
-          toolCallCount += 1;
+          contextToolCallCount += 1;
           toolTokens += estimateTokens(item.input) + estimateTokens(item.output);
           break;
         case "file_change":
-          toolCallCount += 1;
+          contextToolCallCount += 1;
           toolTokens +=
             estimateTokens(item.fileName) +
             estimateTokens(item.diffStr ?? item.newStr ?? item.oldStr);
           break;
         case "file_search":
-          toolCallCount += 1;
+          contextToolCallCount += 1;
           toolTokens +=
             estimateTokens(item.pattern) + estimateUnknownPayloadTokens(item.results);
           break;
         case "web_search":
-          toolCallCount += 1;
+          contextToolCallCount += 1;
           toolTokens +=
             estimateUnknownPayloadTokens(item.patterns) +
             estimateUnknownPayloadTokens(item.results);
           break;
         case "dynamic_tool":
-          toolCallCount += 1;
+          contextToolCallCount += 1;
           toolTokens +=
             estimateTokens(item.toolName) +
             estimateUnknownPayloadTokens(item.input) +
             estimateUnknownPayloadTokens(item.output);
           break;
         case "subagent":
-          toolCallCount += 1;
+          contextToolCallCount += 1;
           toolTokens +=
             estimateTokens(item.prompt) + estimateTokens(item.result);
           break;
@@ -256,7 +285,6 @@ function computeReport(
   const breakdown: ContextBreakdownSegment[] = [];
 
   if (usedTokens > 0 || visibleSum > 0) {
-    const denominator = Math.max(usedTokens, visibleSum, 1);
     let scaledUser = userTokens;
     let scaledAssistant = assistantTokens;
     let scaledReasoning = reasoningTokens;
@@ -288,7 +316,7 @@ function computeReport(
         label: "工具调用与输出",
         tokens: scaledTools,
         color: "hsl(38 92% 52%)",
-        meta: toolCallCount > 0 ? `${toolCallCount} 次` : undefined,
+        meta: contextToolCallCount > 0 ? `${contextToolCallCount} 次` : undefined,
       },
       {
         id: "assistant",
@@ -310,12 +338,15 @@ function computeReport(
       },
     ];
 
-    for (const seg of candidates) {
-      if (seg.tokens <= 0) continue;
-      breakdown.push({
-        ...seg,
-        percent: Math.max(0.5, (seg.tokens / denominator) * 100),
-      });
+    const breakdownTotal = candidates.reduce((sum, seg) => sum + (seg.tokens > 0 ? seg.tokens : 0), 0);
+    if (breakdownTotal > 0) {
+      for (const seg of candidates) {
+        if (seg.tokens <= 0) continue;
+        breakdown.push({
+          ...seg,
+          percent: (seg.tokens / breakdownTotal) * 100,
+        });
+      }
     }
   }
 
@@ -347,7 +378,7 @@ function computeReport(
       totalCacheCreationTokens,
       totalOutputTokens,
       totalReasoningTokens,
-      toolCallCount,
+      toolCallCount: sessionToolCallCount,
     },
     breakdown,
     compaction: {
