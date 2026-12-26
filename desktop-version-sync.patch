@@ -1,0 +1,148 @@
+diff --git a/apps/web/src/components/settings/AboutVersionTitle.tsx b/apps/web/src/components/settings/AboutVersionTitle.tsx
+index e33015b3..61a3b5c0 100644
+--- a/apps/web/src/components/settings/AboutVersionTitle.tsx
++++ b/apps/web/src/components/settings/AboutVersionTitle.tsx
+@@ -3,6 +3,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
+ 
+ import { APP_VERSION } from "../../branding";
+ import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
++import { useDesktopUpdateState } from "../../state/desktopUpdate";
+ import { InlineButton } from "../ui/button";
+ import { stackedThreadToast, toastManager } from "../ui/toast";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+@@ -10,6 +11,8 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ export function AboutVersionTitle() {
+   const gt = useGT();
+   const messages = useMessages();
++  const updateState = useDesktopUpdateState();
++  const currentVersion = updateState?.currentVersion ?? APP_VERSION;
+   const { copyToClipboard } = useCopyToClipboard<void>({
+     target: {
+       target: "version",
+@@ -37,10 +40,10 @@ export function AboutVersionTitle() {
+           render={
+             <InlineButton
+               tone="muted"
+-              aria-label={gt`Copy version ${{ version: APP_VERSION }}`}
+-              onClick={() => copyToClipboard(APP_VERSION, undefined)}
++              aria-label={gt`Copy version ${{ version: currentVersion }}`}
++              onClick={() => copyToClipboard(currentVersion, undefined)}
+             >
+-              {APP_VERSION}
++              {currentVersion}
+             </InlineButton>
+           }
+           label={
+diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
+index 8d3f8773..a64c8d85 100644
+--- a/apps/web/src/components/settings/SettingsPanels.tsx
++++ b/apps/web/src/components/settings/SettingsPanels.tsx
+@@ -214,8 +214,10 @@ function AboutVersionSection() {
+   const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
+   // A switch that failed part way leaves this app or a server on the other track.
+   // With its updater off, a switch cannot move this app, so it is not counted.
++  const currentAppVersion = updateState?.currentVersion ?? APP_VERSION;
+   const appOffTrack =
+-    updateState?.enabled !== false && desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
++    updateState?.enabled !== false &&
++    desktopUpdateChannelOf(currentAppVersion) !== selectedUpdateChannel;
+   const unswitchedMachines =
+     (appOffTrack ? 1 : 0) +
+     environments.filter(
+diff --git a/apps/web/src/components/settings/UpdateTrackSwitchDialog.tsx b/apps/web/src/components/settings/UpdateTrackSwitchDialog.tsx
+index dd9df72d..9eba5d51 100644
+--- a/apps/web/src/components/settings/UpdateTrackSwitchDialog.tsx
++++ b/apps/web/src/components/settings/UpdateTrackSwitchDialog.tsx
+@@ -93,7 +93,8 @@ function SwitchPlan({
+   const m = useMessages();
+   const updateState = useDesktopUpdateState();
+   const { environments } = useEnvironments();
+-  const crossesLocal = desktopUpdateChannelOf(APP_VERSION) !== release.channel;
++  const currentAppVersion = updateState?.currentVersion ?? APP_VERSION;
++  const crossesLocal = desktopUpdateChannelOf(currentAppVersion) !== release.channel;
+   const updatesOff = localUpdaterStaysPut(updateState, release.channel);
+   // After a partial switch this app may already be on the track; then only remotes move.
+   const switchesLocal = crossesLocal && !updatesOff;
+@@ -114,7 +115,7 @@ function SwitchPlan({
+   );
+   // This app's reinstall restarts every server it hosts, so each of their databases must allow it.
+   const localBlocked = localSwitchBlockReason(
+-    APP_VERSION,
++    currentAppVersion,
+     release,
+     environments.filter(isHostedByThisApp).map((environment) => ({
+       connected: environment.connection.phase === "connected",
+diff --git a/apps/web/src/components/sidebar/updateEverythingRun.tsx b/apps/web/src/components/sidebar/updateEverythingRun.tsx
+index bfef6dbe..4b899598 100644
+--- a/apps/web/src/components/sidebar/updateEverythingRun.tsx
++++ b/apps/web/src/components/sidebar/updateEverythingRun.tsx
+@@ -290,7 +290,10 @@ function takeSavedUpdateEverythingResult(): typeof SavedResult.Type | null {
+ }
+ 
+ export function showUpdateEverythingResult(result: UpdateEverythingResult, m: M): void {
+-  const view = getUpdateEverythingToastView(result, APP_VERSION, m);
++  const currentVersion =
++    AsyncResult.getOrElse(appAtomRegistry.get(desktopUpdateStateAtom), () => null)
++      ?.currentVersion ?? APP_VERSION;
++  const view = getUpdateEverythingToastView(result, currentVersion, m);
+   if (!view) return;
+   toastManager.add(
+     stackedThreadToast({
+@@ -439,16 +442,17 @@ export function startDesktopUpdateLaunchNotice(m: M = mSource): () => void {
+   return appAtomRegistry.subscribe(
+     desktopUpdateStateAtom,
+     (result) => {
+-      const notAppliedVersion =
+-        AsyncResult.getOrElse(result, () => null)?.notAppliedVersion ?? null;
++      const updateState = AsyncResult.getOrElse(result, () => null);
++      const notAppliedVersion = updateState?.notAppliedVersion ?? null;
+       if (notAppliedVersion === null || notifiedNotAppliedVersion === notAppliedVersion) return;
+       notifiedNotAppliedVersion = notAppliedVersion;
++      const currentVersion = updateState?.currentVersion ?? APP_VERSION;
+       toastManager.add(
+         stackedThreadToast({
+           type: "error",
+           title: m(msg("Update did not apply")),
+           description: m(
+-            msg`T3 Code is still on ${{ current: APP_VERSION }}. Install ${{ version: notAppliedVersion }} again from the update button.`,
++            msg`T3 Code is still on ${{ current: currentVersion }}. Install ${{ version: notAppliedVersion }} again from the update button.`,
+           ),
+         }),
+       );
+diff --git a/apps/web/src/components/sidebar/useUpdateEverything.ts b/apps/web/src/components/sidebar/useUpdateEverything.ts
+index 1755985b..c9f08aca 100644
+--- a/apps/web/src/components/sidebar/useUpdateEverything.ts
++++ b/apps/web/src/components/sidebar/useUpdateEverything.ts
+@@ -8,6 +8,7 @@ import { Atom } from "effect/reactivity";
+ import { APP_VERSION } from "~/branding";
+ import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
+ import { isElectron } from "~/env";
++import { useDesktopUpdateState } from "~/state/desktopUpdate";
+ import { useEnvironments } from "~/state/environments";
+ import { environmentIdsKey } from "~/state/environmentAtomList";
+ import { npmReleaseAtom } from "~/state/npmRelease";
+@@ -87,19 +88,21 @@ export function useUpdateEverything(
+     canMaintain: canUpdateServer(sessionStates[index]!),
+     updateState: updateStates[index]!,
+   }));
++  const desktopUpdateState = useDesktopUpdateState();
++  const currentAppVersion = desktopUpdateState?.currentVersion ?? APP_VERSION;
+   // Servers follow the registry only when this app updates in the same run, so they never move
+   // ahead of it. Preview builds have no registry track. A managed fleet can install from an update
+   // mirror that trails the registry, so it keeps the version this app found.
+   const registry = useAtomValue(
+     lookUpNewest &&
+       localUpdateVersion !== null &&
+-      cliReleaseChannelOf(APP_VERSION) !== "preview" &&
++      cliReleaseChannelOf(currentAppVersion) !== "preview" &&
+       machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)
+-      ? npmReleaseAtom(desktopUpdateChannelOf(APP_VERSION))
++      ? npmReleaseAtom(desktopUpdateChannelOf(currentAppVersion))
+       : noRegistryLookupAtom,
+   );
+   const targetVersion = resolveFleetTargetVersion(
+-    localUpdateVersion ?? APP_VERSION,
++    localUpdateVersion ?? currentAppVersion,
+     AsyncResult.isSuccess(registry) ? (registry.value?.version ?? null) : null,
+   );
+   const { targets: servers, skipped } = channelSwitch
